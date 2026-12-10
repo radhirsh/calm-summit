@@ -88,8 +88,14 @@ function setPhase(p) {
   for (const id of ['hud-top', 'hud-side', 'pacer']) show($(id), p === 'play');
 }
 
-function attachStream(stream) {
-  for (const id of ['cal-cam', 'cam']) { const v = $(id); v.srcObject = stream; v.play().catch(() => {}); }
+// camera preview: small RGBA frames from the main process, drawn into both preview canvases
+function showPreview(frame) {
+  for (const id of ['cal-cam', 'cam']) {
+    const cv = $(id);
+    if (!frame) { cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); continue; }
+    if (cv.width !== frame.w) { cv.width = frame.w; cv.height = frame.h; }
+    cv.getContext('2d').putImageData(new ImageData(frame.rgba, frame.w, frame.h), 0, 0);
+  }
 }
 
 function signalProblem(s) {
@@ -123,7 +129,7 @@ async function begin(m) {
     ? 'Sit comfortably, face the camera, and breathe normally.'
     : 'Simulated mode: tap Space slowly to "breathe". No camera is used.';
   try {
-    await signals.start({ apiKey: cfg.apiKey, onStream: attachStream });
+    await signals.start({ onPreview: showPreview });
   } catch (err) {
     $('cal-hint').textContent = `Could not start the camera pipeline: ${err.message || err}`;
     return;
@@ -242,7 +248,7 @@ async function finish() {
 async function quit(next) {
   setPhase(next);
   if (signals) { const s = signals; signals = null; await s.stop(); }
-  attachStream(null);
+  showPreview(null);
 }
 
 function renderSummary(s) {
@@ -263,6 +269,13 @@ function renderSummary(s) {
   const cv = $('sparks'), c = cv.getContext('2d');
   drawSparks(c, cv.width, cv.height, history);
 }
+
+// read-only snapshot for automated tests (no vitals history, no video)
+window.__calmDebug = () => {
+  const s = signals && signals.state;
+  return s ? { status: s.status, ready: s.ready, hint: s.hint, fps: s.fps, camera: s.camera, metrics: s.metricsCount,
+    pulse: s.pulse, breathAvg: s.breathAvg, rmssd: s.rmssd, trace: s.trace.length, error: s.error } : null;
+};
 
 // ── boot ────────────────────────────────────────────────────────────────────
 (async () => {

@@ -1,9 +1,9 @@
 // Calm Summit — Electron main process.
-// Owns the SmartSpectra SDK (via bindSmartSpectraIpc) and reads the API key from .env.
+// Runs the SmartSpectra SDK (src/vitals.cjs) and reads the API key from .env.
 const { app, BrowserWindow, ipcMain, session } = require('electron');
 const fs = require('fs');
 const path = require('path');
-const { bindSmartSpectraIpc } = require('@smartspectra/node-sdk/main');
+const vitals = require('./vitals.cjs');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -30,11 +30,11 @@ ipcMain.handle('calm:config', () => ({
 }));
 
 app.whenReady().then(() => {
-  // Grant only the camera, and only to our own bundled page.
-  const allow = (wc, permission, url) => permission === 'media' && (url || (wc && wc.getURL()) || '').startsWith('file://');
-  session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) =>
-    cb(allow(wc, permission, details && details.requestingUrl)));
-  session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => allow(wc, permission, origin));
+  // The page never needs browser permissions: the camera is opened natively by the SDK
+  // in this process (src/vitals.cjs). Deny everything.
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+  vitals.register();
 
   const size = String(arg('size') || '1440x900').split('x').map(Number);
   const win = new BrowserWindow({
@@ -48,11 +48,19 @@ app.whenReady().then(() => {
       sandbox: true,
     },
   });
-  bindSmartSpectraIpc(win);
+  win.on('close', () => { vitals.stop(); });
   // Never navigate away or open new windows from the game page.
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.loadFile(path.join(ROOT, 'src', 'renderer', 'index.html'));
 });
 
+// Stop the SDK (and release the camera) before Electron tears down Node,
+// otherwise its native callbacks can fire into a dying event loop.
+let quitting = false;
+app.on('before-quit', (e) => {
+  if (quitting) return;
+  e.preventDefault(); quitting = true;
+  vitals.stop().finally(() => app.quit());
+});
 app.on('window-all-closed', () => app.quit());

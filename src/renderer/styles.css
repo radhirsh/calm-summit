@@ -34,7 +34,7 @@ code { background: rgba(255,255,255,.1); padding: 1px 5px; border-radius: 4px; f
 #hud-side { position: fixed; top: 14px; right: 14px; bottom: 14px; width: 348px; display: flex; flex-direction: column; gap: 12px; }
 .panel { padding: 14px; border-radius: 18px; background: var(--glass); backdrop-filter: blur(16px); border: 1px solid var(--line); }
 .cam-wrap { position: relative; border-radius: 12px; overflow: hidden; aspect-ratio: 16/10; background: #05070f; }
-.cam-wrap video, .cal-video video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
+.cam-wrap canvas, .cal-video canvas { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); display: block; }
 .cam-hint { position: absolute; left: 8px; right: 8px; bottom: 8px; padding: 6px 10px; border-radius: 8px; font-size: 12.5px;
   background: rgba(10,10,20,.72); text-align: center; }
 .cam-hint:empty { display: none; }

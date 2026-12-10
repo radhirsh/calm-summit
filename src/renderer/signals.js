@@ -1,11 +1,10 @@
 // Signal sources for Calm Summit.
-//   LiveSignals — SmartSpectra SDK (Electron renderer entry): webcam → on-device vitals.
+//   LiveSignals — SmartSpectra SDK running natively in the main process (src/vitals.cjs);
+//                 events arrive over IPC: metrics, readiness, fps and a small preview.
 //   SimSignals  — keyboard-driven stand-in for development/testing; always labelled SIMULATED.
 // Both expose the same `state` shape, which the game reads every frame.
 
-import {
-  SmartSpectraSDK, breathingMetrics, cardioMetrics, faceMetrics, ValidationCode, ProcessingStatus,
-} from '@smartspectra/node-sdk/renderer';
+import { ValidationCode, ProcessingStatus } from '@smartspectra/node-sdk/renderer';
 import { decodeMetrics } from '@smartspectra/node-sdk/messages';
 
 const HAPPY = 5;            // presage.smartspectra.ExpressionType.HAPPY
@@ -47,6 +46,8 @@ function blankState(simulated) {
     blink: false,
     trace: [],                  // chest-breathing waveform [{t (s), v}]
     metricsCount: 0,
+    fps: null,                  // frames per second reaching the SDK
+    camera: '',
     error: null,
   };
 }
@@ -59,57 +60,60 @@ function pushTrace(state, t, v) {
 }
 
 export class LiveSignals {
-  constructor() { this.state = blankState(false); this.sdk = null; }
+  constructor() { this.state = blankState(false); this.off = null; }
 
-  async start({ apiKey, onStream }) {
+  async start({ onPreview }) {
     const s = this.state;
-    const sdk = (this.sdk = new SmartSpectraSDK({
-      apiKey,
-      requestedMetrics: [...breathingMetrics, ...cardioMetrics, ...faceMetrics],
-      enableTelemetry: false,   // opt out of SDK telemetry (see Consent & Data section)
-    }));
-
-    sdk.on('streamAvailable', (stream) => { if (onStream) onStream(stream); });
-    sdk.on('processingStatus', (st) => { s.status = STATUS_NAME[st] || String(st); });
-    sdk.on('validationStatus', (code) => {
-      const name = CODE_NAME[code];
-      s.ready = code === ValidationCode.kOk;
-      s.hint = s.ready ? '' : HINTS[name] || name || 'Adjusting…';
-    });
-    sdk.on('error', (code, message, retryable) => { s.error = { code, message, retryable }; });
-    sdk.on('metrics', (buf) => {
-      let m;
-      try { m = decodeMetrics(buf); } catch { return; }
-      s.metricsCount++;
-
-      const p = last(m.cardio && m.cardio.pulseRate);
-      if (p && p.value > 0) { s.pulse = p.value; s.pulseConf = p.confidence || 0; }
-      const b = last(m.breathing && m.breathing.rate);
-      if (b && b.value > 0 && b.confidence > 0) { s.breathAvg = b.value; s.breathConf = b.confidence; }
-      const h = last(m.cardio && m.cardio.hrv);
-      if (h && h.rmssd > 0 && h.confidence > 0) { s.rmssd = h.rmssd; s.rmssdConf = h.confidence; }
-
-      for (const e of (m.breathing && m.breathing.upperTrace) || []) {
-        const t = toNum(e.timestamp) / 1e6;   // SDK timestamps are microseconds
-        if (Number.isFinite(t) && Number.isFinite(e.value)) pushTrace(s, t, e.value);
+    const api = window.calmSummit.vitals;
+    this.off = api.onEvent((ev) => {
+      switch (ev.type) {
+        case 'status': s.status = STATUS_NAME[ev.status] || String(ev.status); break;
+        case 'validation': {
+          const name = CODE_NAME[ev.code];
+          s.ready = ev.code === ValidationCode.kOk;
+          s.hint = s.ready ? '' : HINTS[name] || name || 'Adjusting…';
+          break;
+        }
+        case 'error': s.error = { code: ev.code, message: ev.message, retryable: ev.retryable }; break;
+        case 'fps': s.fps = ev.fps; break;
+        case 'preview': if (onPreview) onPreview(ev); break;
+        case 'metrics': this.onMetrics(ev.buf); break;
+        default: break;
       }
-      const ex = last(m.face && m.face.expression);
-      if (ex && ex.scores) {
-        const happy = ex.scores.find((sc) => sc.type === HAPPY);
-        s.happy = happy ? happy.confidence / 100 : 0;
-      }
-      const bl = last(m.face && m.face.blinking);
-      if (bl) s.blink = !!bl.detected;
     });
+    const info = await api.start();
+    s.camera = info && info.camera;
+  }
 
-    await sdk.start();
+  onMetrics(buf) {
+    const s = this.state;
+    let m;
+    try { m = decodeMetrics(buf); } catch { return; }
+    s.metricsCount++;
+
+    const p = last(m.cardio && m.cardio.pulseRate);
+    if (p && p.value > 0) { s.pulse = p.value; s.pulseConf = p.confidence || 0; }
+    const b = last(m.breathing && m.breathing.rate);
+    if (b && b.value > 0 && b.confidence > 0) { s.breathAvg = b.value; s.breathConf = b.confidence; }
+    const h = last(m.cardio && m.cardio.hrv);
+    if (h && h.rmssd > 0 && h.confidence > 0) { s.rmssd = h.rmssd; s.rmssdConf = h.confidence; }
+
+    for (const e of (m.breathing && m.breathing.upperTrace) || []) {
+      const t = toNum(e.timestamp) / 1e6;   // SDK timestamps are microseconds
+      if (Number.isFinite(t) && Number.isFinite(e.value)) pushTrace(s, t, e.value);
+    }
+    const ex = last(m.face && m.face.expression);
+    if (ex && ex.scores) {
+      const happy = ex.scores.find((sc) => sc.type === HAPPY);
+      s.happy = happy ? happy.confidence / 100 : 0;
+    }
+    const bl = last(m.face && m.face.blinking);
+    if (bl) s.blink = !!bl.detected;
   }
 
   async stop() {
-    if (!this.sdk) return;
-    const sdk = this.sdk; this.sdk = null;
-    try { await sdk.stop(); } catch { /* already stopped */ }
-    sdk.destroy();
+    if (this.off) { this.off(); this.off = null; }
+    await window.calmSummit.vitals.stop();
   }
 }
 

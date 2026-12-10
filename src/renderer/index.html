@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; media-src 'self' blob: mediastream:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'">
+        content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'">
   <title>Calm Summit</title>
   <link rel="stylesheet" href="styles.css">
 </head>
@@ -24,7 +24,7 @@
 
   <aside id="hud-side" class="hud panel hidden">
     <div class="cam-wrap">
-      <video id="cam" autoplay muted playsinline></video>
+      <canvas id="cam" width="320" height="180"></canvas>
       <div id="cam-hint" class="cam-hint"></div>
       <div id="sim-help" class="sim-help hidden"><div>Simulated mode · camera off<br><kbd>Space</kbd> hold = breathe in · <kbd>S</kbd> hold = smile</div></div>
     </div>
@@ -85,7 +85,7 @@
     <div class="sheet narrow">
       <div class="eyebrow">Base camp</div>
       <h2>Getting to know your baseline</h2>
-      <div class="cal-video"><div id="cal-off" class="cam-off hidden">Simulated mode · camera is off</div><video id="cal-cam" autoplay muted playsinline></video><div id="cal-hint" class="cam-hint"></div></div>
+      <div class="cal-video"><div id="cal-off" class="cam-off hidden">Simulated mode · camera is off</div><canvas id="cal-cam" width="320" height="180"></canvas><div id="cal-hint" class="cam-hint"></div></div>
       <p id="cal-text">Sit comfortably, face the camera, and breathe normally.</p>
       <div class="progress"><div id="cal-fill"></div></div>
       <div class="actions"><button id="btn-skip" class="ghost hidden">Start without a baseline</button><button id="btn-cancel" class="ghost">Back</button></div>
