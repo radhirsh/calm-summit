@@ -1,0 +1,28 @@
+{
+  "name": "calm-summit",
+  "version": "0.1.0",
+  "description": "Calm Summit — a breathing game: climb a mountain with your live pulse, breath and smile (SmartSpectra SDK)",
+  "main": "src/main.cjs",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron .",
+    "sim": "node build.mjs && electron . --autostart=sim"
+  },
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@smartspectra/node-sdk": "^3.5.0"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "esbuild": "^0.28.2",
+    "playwright": "^1.65.2"
+  },
+  "allowScripts": {
+    "electron@45.7.0": true,
+    "esbuild@0.28.2": true,
+    "koffi@2.16.4": true,
+    "protobufjs@7.6.6": true
+  }
+}

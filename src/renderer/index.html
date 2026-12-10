@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; media-src 'self' blob: mediastream:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self'">
+  <title>Calm Summit</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <canvas id="scene"></canvas>
+
+  <!-- HUD (visible while climbing) -->
+  <header id="hud-top" class="hud hidden">
+    <div class="brand">⛰️ Calm Summit</div>
+    <div class="altbar">
+      <div class="altbar-fill" id="alt-fill"></div>
+      <div class="altbar-camps" id="alt-camps"></div>
+    </div>
+    <div class="altnum"><span id="alt-num">0</span> m</div>
+    <div id="sim-badge" class="badge sim hidden">SIMULATED SIGNALS</div>
+    <div id="live-badge" class="badge live hidden"><span class="dot"></span>LIVE CAMERA</div>
+  </header>
+
+  <aside id="hud-side" class="hud panel hidden">
+    <div class="cam-wrap">
+      <video id="cam" autoplay muted playsinline></video>
+      <div id="cam-hint" class="cam-hint"></div>
+      <div id="sim-help" class="sim-help hidden"><div>Simulated mode · camera off<br><kbd>Space</kbd> hold = breathe in · <kbd>S</kbd> hold = smile</div></div>
+    </div>
+    <div class="calm">
+      <div class="calm-label">Calm</div>
+      <div class="calm-num" id="calm-num">–</div>
+      <div class="calm-bar"><div id="calm-fill"></div></div>
+      <div class="calm-state" id="climb-state">Waiting for your signal…</div>
+    </div>
+    <div class="cards">
+      <div class="card"><div class="k">❤️ Pulse</div><div class="v" id="v-pulse">–</div><div class="s" id="s-pulse">bpm · 12 s avg</div></div>
+      <div class="card"><div class="k">🌬️ Breathing</div><div class="v" id="v-breath">–</div><div class="s" id="s-breath">/min · live</div></div>
+      <div class="card"><div class="k">〰️ HRV</div><div class="v" id="v-hrv">–</div><div class="s" id="s-hrv">RMSSD ms · 60 s</div></div>
+      <div class="card"><div class="k">😊 Smile</div><div class="v" id="v-smile">–</div><div class="s">clears the fog</div></div>
+    </div>
+    <div class="legend">
+      <div><b>Breathe with the circle</b> → the climber moves</div>
+      <div><b>Pulse above your baseline</b> → wind slows you</div>
+      <div><b>Smile</b> → the fog lifts</div>
+    </div>
+    <button id="btn-end" class="ghost">End climb (Esc)</button>
+  </aside>
+
+  <canvas id="pacer" class="hud hidden"></canvas>
+  <div id="toast" class="toast"></div>
+
+  <!-- Consent -->
+  <section id="screen-consent" class="screen">
+    <div class="sheet">
+      <div class="eyebrow">A breathing game powered by your camera</div>
+      <h1>Calm Summit</h1>
+      <p class="lead">Climb a mountain with nothing but your breath. Slow, steady breathing moves your climber.
+        When your pulse rises above your own baseline, the wind picks up. A smile clears the fog.</p>
+
+      <div class="consent">
+        <h3>Before we start: your camera and your data</h3>
+        <ul>
+          <li><b>What the camera is used for:</b> the SmartSpectra SDK reads your pulse, breathing, heart-rate variability and facial expression from the video, live, during this session only.</li>
+          <li><b>Where it is processed:</b> on this computer. Video frames and vital signs are never uploaded. The SDK only contacts Presage to check the API key.</li>
+          <li><b>Telemetry is off</b> (<code>enableTelemetry: false</code>), and the optional cloud AI insights are not used.</li>
+          <li><b>Nothing is saved.</b> No video, no vitals, no recordings. Your session summary lives in memory and disappears when you close the window.</li>
+          <li><b>You're in control:</b> the camera light shows while it's on. Press <kbd>Esc</kbd> or close the window to stop at any time.</li>
+          <li><b>This is a relaxation game, not a medical device.</b> The numbers are wellness estimates and must not be used for diagnosis or treatment.</li>
+        </ul>
+        <label class="agree"><input type="checkbox" id="agree"> I understand and agree to use my camera for this session.</label>
+      </div>
+
+      <div class="actions">
+        <button id="btn-live" class="primary" disabled>Start climb with camera</button>
+        <button id="btn-sim" class="ghost">Try simulated mode (no camera)</button>
+      </div>
+      <div id="key-note" class="note hidden">No API key found. Add <code>SMARTSPECTRA_API_KEY=…</code> to the <code>.env</code> file and restart. A free key is available at physiology.presagetech.com.</div>
+    </div>
+  </section>
+
+  <!-- Calibration -->
+  <section id="screen-calibrate" class="screen hidden">
+    <div class="sheet narrow">
+      <div class="eyebrow">Base camp</div>
+      <h2>Getting to know your baseline</h2>
+      <div class="cal-video"><div id="cal-off" class="cam-off hidden">Simulated mode · camera is off</div><video id="cal-cam" autoplay muted playsinline></video><div id="cal-hint" class="cam-hint"></div></div>
+      <p id="cal-text">Sit comfortably, face the camera, and breathe normally.</p>
+      <div class="progress"><div id="cal-fill"></div></div>
+      <div class="actions"><button id="btn-skip" class="ghost hidden">Start without a baseline</button><button id="btn-cancel" class="ghost">Back</button></div>
+    </div>
+  </section>
+
+  <!-- Summary -->
+  <section id="screen-summary" class="screen hidden">
+    <div class="sheet">
+      <div class="eyebrow" id="sum-eyebrow">Expedition report</div>
+      <h2 id="sum-title">You reached the summit</h2>
+      <div class="stats" id="sum-stats"></div>
+      <canvas id="sparks" width="860" height="220"></canvas>
+      <p class="fine">Wellness estimates from a camera, not medical measurements. Nothing from this session has been saved.</p>
+      <div class="actions"><button id="btn-again" class="primary">Climb again</button><button id="btn-home" class="ghost">Back to start</button></div>
+    </div>
+  </section>
+
+  <script src="../../dist/renderer.js"></script>
+</body>
+</html>
