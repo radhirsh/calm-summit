@@ -35,9 +35,15 @@ await page.waitForTimeout(4000);
 await page.screenshot({ path: path.join(out, 'calm-calibrate.png') });
 
 // wait for the climb to start
-await page.waitForSelector('#hud-side:not(.hidden)', { timeout: 120000 });
+for (let i = 0; i < 40 && !(await page.isVisible('#hud-side')); i++) {
+  const d = await page.evaluate(() => window.__calmDebug && window.__calmDebug());
+  console.log(`calibrating t+${i * 3}s`, JSON.stringify(d && { fps: d.fps, ready: d.ready, hint: d.hint, pulse: d.pulse, metrics: d.metrics, error: d.error }), await page.textContent('#cal-text'));
+  await page.waitForTimeout(3000);
+}
+await page.waitForSelector('#hud-side:not(.hidden)', { timeout: 5000 });
 const t0 = Date.now();
 let shot = 0;
+const drive = { lastLog: -1 };
 while ((Date.now() - t0) / 1000 < seconds) {
   const el = (Date.now() - t0) / 1000;
   if (mode === 'sim') {
@@ -45,6 +51,12 @@ while ((Date.now() - t0) / 1000 < seconds) {
     const inhale = (el % 10) < 5;
     await page.keyboard[inhale ? 'down' : 'up']('Space');
     if (Math.floor(el) % 25 === 12) { await page.keyboard.down('KeyS'); await page.waitForTimeout(1800); await page.keyboard.up('KeyS'); }
+  }
+  if (Math.floor(el) % 10 === 0 && Math.floor(el) !== drive.lastLog) {
+    drive.lastLog = Math.floor(el);
+    const d = await page.evaluate(() => window.__calmDebug && window.__calmDebug());
+    const alt = await page.textContent('#alt-num').catch(() => '?');
+    if (d) console.log(`t+${drive.lastLog}s alt=${alt} fps=${d.fps} ready=${d.ready} hint=${JSON.stringify(d.hint)} pulse=${d.pulse && d.pulse.toFixed(1)} breathAvg=${d.breathAvg && d.breathAvg.toFixed(1)} rmssd=${d.rmssd && d.rmssd.toFixed(0)} trace=${d.trace} metrics=${d.metrics}${d.error ? ' ERROR ' + JSON.stringify(d.error) : ''}`);
   }
   if (el > 20 + shot * 25 && shot < 4) {
     await page.screenshot({ path: path.join(out, `calm-play-${++shot}.png`) });

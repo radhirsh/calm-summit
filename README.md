@@ -17,7 +17,7 @@ Calm Summit is a desktop breathing game that reacts to live signals from your we
 |---|---|
 | Chest-breathing waveform (`breathing.upperTrace`) | Live breathing rate, counted from the waveform so the climber reacts within a breath or two |
 | Breathing rate (`breathing.rate`, 30 s average) | Fallback before the waveform has enough data |
-| Pulse rate (`cardio.pulseRate`) | Resting baseline at base camp; wind strength when it rises above that baseline |
+| Pulse rate (`cardio.pulseRate`) | Resting baseline from the first 15 s of readings; wind strength when it rises above that baseline. Stale readings (no update for 8 s) are ignored |
 | HRV (`cardio.hrv` → RMSSD) | Bonus to the calm score when it rises above its first value |
 | Expressions (`face.expression`, HAPPY) | Clears the fog |
 | Readiness (`validationStatus`) | On-screen hints ("move closer", "too dark"); the climber waits while it can't see you |

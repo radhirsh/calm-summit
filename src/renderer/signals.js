@@ -40,6 +40,7 @@ function blankState(simulated) {
     ready: false,               // face visible and well lit (validation OK)
     hint: 'Starting camera…',
     pulse: null, pulseConf: 0,  // bpm, 12 s average
+    pulseAt: 0,                 // performance.now() of the last pulse reading
     breathAvg: null, breathConf: 0, // breaths/min, 30 s average from the SDK
     rmssd: null, rmssdConf: 0,  // ms, 60 s window
     happy: 0,                   // 0–1 smile probability
@@ -92,7 +93,7 @@ export class LiveSignals {
     s.metricsCount++;
 
     const p = last(m.cardio && m.cardio.pulseRate);
-    if (p && p.value > 0) { s.pulse = p.value; s.pulseConf = p.confidence || 0; }
+    if (p && p.value > 0) { s.pulse = p.value; s.pulseConf = p.confidence || 0; s.pulseAt = performance.now(); }
     const b = last(m.breathing && m.breathing.rate);
     if (b && b.value > 0 && b.confidence > 0) { s.breathAvg = b.value; s.breathConf = b.confidence; }
     const h = last(m.cardio && m.cardio.hrv);
@@ -153,7 +154,7 @@ export class SimSignals {
       const rate = this.periods.length ? 60 / (this.periods.reduce((a, b) => a + b) / this.periods.length) : 12;
       const target = 72 + Math.max(0, rate - 6) * 1.4;
       this.pulse += (target - this.pulse) * 0.01 + (Math.random() - 0.5) * 0.15;
-      s.pulse = this.pulse; s.pulseConf = 90;
+      s.pulse = this.pulse; s.pulseConf = 90; s.pulseAt = performance.now();
       if (t > 30) { s.breathAvg = rate; s.breathConf = 80; }
       if (t > 60) { s.rmssd = 55 - Math.max(0, rate - 6) * 2.5; s.rmssdConf = 70; }
       s.happy += ((this.keys.s ? 0.95 : 0.02) - s.happy) * 0.25;

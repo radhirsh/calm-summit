@@ -12,7 +12,7 @@ const fmt = (x, d = 0) => (Number.isFinite(x) ? x.toFixed(d) : '–');
 const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 const ERR_NAME = Object.fromEntries(Object.entries(SmartSpectraErrorCode).map(([k, v]) => [v, k]));
 
-const CAL_SECONDS = 15;
+const BASELINE_SAMPLES = 15;   // seconds of fresh pulse readings averaged into the resting baseline
 const cfg = { apiKey: '' };
 
 // ── canvases ────────────────────────────────────────────────────────────────
@@ -91,11 +91,25 @@ function setPhase(p) {
 // camera preview: small RGBA frames from the main process, drawn into both preview canvases
 function showPreview(frame) {
   for (const id of ['cal-cam', 'cam']) {
-    const cv = $(id);
-    if (!frame) { cv.getContext('2d').clearRect(0, 0, cv.width, cv.height); continue; }
+    const cv = $(id), c = cv.getContext('2d');
+    if (!frame) { c.clearRect(0, 0, cv.width, cv.height); continue; }
     if (cv.width !== frame.w) { cv.width = frame.w; cv.height = frame.h; }
-    cv.getContext('2d').putImageData(new ImageData(frame.rgba, frame.w, frame.h), 0, 0);
+    c.putImageData(new ImageData(frame.rgba, frame.w, frame.h), 0, 0);
+    if (id === 'cal-cam') drawFramingGuide(c, cv.width, cv.height, signals && signals.state.ready);
   }
+}
+
+// head-and-shoulders outline: where to sit so the SDK sees both face and chest
+function drawFramingGuide(c, w, h, ok) {
+  c.save();
+  c.strokeStyle = ok ? 'rgba(94,234,212,0.95)' : 'rgba(255,255,255,0.75)';
+  c.lineWidth = 2; c.setLineDash([6, 5]);
+  c.beginPath(); c.ellipse(w / 2, h * 0.4, w * 0.11, h * 0.24, 0, 0, Math.PI * 2); c.stroke();
+  c.beginPath();
+  c.moveTo(w * 0.2, h); c.quadraticCurveTo(w * 0.24, h * 0.72, w * 0.42, h * 0.68);
+  c.moveTo(w * 0.8, h); c.quadraticCurveTo(w * 0.76, h * 0.72, w * 0.58, h * 0.68);
+  c.stroke();
+  c.restore();
 }
 
 function signalProblem(s) {
@@ -137,31 +151,32 @@ async function begin(m) {
   calibrate();
 }
 
+// Calibration waits only for a clear view and a breathing signal (usually 10–15 s).
+// The resting pulse can take longer to appear, so it is measured during the first part of the climb.
+const READY_SECONDS = 6, TRACE_SECONDS = 8;
+const traceSpan = (tr) => (tr.length > 1 ? tr[tr.length - 1].t - tr[0].t : 0);
+
 function calibrate() {
   const s = signals.state;
-  const samples = [];
   const t0 = performance.now();
-  let lastSample = 0;
+  let readyFor = 0, prev = t0;
   show($('btn-skip'), false);
   $('btn-skip').onclick = () => { clearInterval(timer); startClimb(); };
   const timer = setInterval(() => {
     if (phase !== 'calibrate') { clearInterval(timer); return; }
-    const el = (performance.now() - t0) / 1000;
+    const now = performance.now(), dt = (now - prev) / 1000; prev = now;
+    const el = (now - t0) / 1000;
+    if (s.ready) readyFor += dt;
+    const span = Math.min(traceSpan(s.trace), TRACE_SECONDS);
     $('cal-hint').textContent = signalProblem(s) || '';
     if (el > 30) show($('btn-skip'), true);
-    const now = performance.now();
-    if (s.ready && Number.isFinite(s.pulse) && now - lastSample >= 1000) {
-      samples.push(s.pulse); lastSample = now;
+    $('cal-fill').style.width = `${100 * (0.5 * Math.min(1, readyFor / READY_SECONDS) + 0.5 * (span / TRACE_SECONDS))}%`;
+    if (mode === 'live') {
+      $('cal-text').textContent = !s.ready && readyFor === 0
+        ? 'Sit back so your head and shoulders fit the outline, with light in front of you.'
+        : span < TRACE_SECONDS ? 'Good, hold still. Reading your breathing…' : 'Almost there…';
     }
-    $('cal-fill').style.width = `${(100 * samples.length) / CAL_SECONDS}%`;
-    $('cal-text').textContent = samples.length
-      ? `Measuring your resting pulse… ${Math.round(s.pulse)} bpm`
-      : mode === 'live' ? 'Finding your face and pulse. This takes about 10–20 seconds.' : $('cal-text').textContent;
-    if (samples.length >= CAL_SECONDS) {
-      clearInterval(timer);
-      baselinePulse = samples.reduce((a, b) => a + b) / samples.length;
-      startClimb();
-    }
+    if (readyFor >= READY_SECONDS && span >= TRACE_SECONDS) { clearInterval(timer); startClimb(); }
   }, 250);
 }
 
@@ -169,10 +184,11 @@ function calibrate() {
 function startClimb() {
   game = newGame(); history = [];
   setPhase('play');
-  toast(baselinePulse ? `Baseline pulse ${Math.round(baselinePulse)} bpm — breathe with the circle` : 'Breathe with the circle');
+  toast('Breathe with the circle');
+  const baseSamples = [];   // resting pulse, measured in the first part of the climb
   const s = signals.state;
   let prev = performance.now(), t = 0, lastHist = -1, lastHud = 0, lastBreath = 0;
-  let breathNow = null, calmS = null, happyS = 0, summitAt = null;
+  let breathNow = null, calmS = null, happyS = 0, summitAt = null, lastBase = 0;
 
   cancelAnimationFrame(raf);
   const frame = (ts) => {
@@ -185,13 +201,23 @@ function startClimb() {
       breathNow = r ? r.rate : null;
     }
     if (baselineRmssd == null && Number.isFinite(s.rmssd)) baselineRmssd = s.rmssd;
+    // a pulse reading counts only while it keeps updating
+    const pulseFresh = Number.isFinite(s.pulse) && performance.now() - s.pulseAt < 8000;
+    const pulse = pulseFresh ? s.pulse : null;
+    if (baselinePulse == null && pulseFresh && s.ready && t - lastBase >= 1) {
+      lastBase = t; baseSamples.push(s.pulse);
+      if (baseSamples.length >= BASELINE_SAMPLES) {
+        baselinePulse = baseSamples.reduce((a, b) => a + b) / baseSamples.length;
+        toast(`❤️ Resting pulse set: ${Math.round(baselinePulse)} bpm`);
+      }
+    }
 
     const present = s.ready && !s.error;
     const breath = breathNow ?? s.breathAvg;
-    const raw = present ? calmScore({ breathRate: breath, pulse: s.pulse, baselinePulse, rmssd: s.rmssd, baselineRmssd }) : null;
+    const raw = present ? calmScore({ breathRate: breath, pulse, baselinePulse, rmssd: s.rmssd, baselineRmssd }) : null;
     calmS = raw == null ? null : calmS == null ? raw : calmS + (raw - calmS) * Math.min(1, dt / 1.5);
     happyS += ((present ? s.happy : 0) - happyS) * Math.min(1, dt / 0.4);
-    const pulseDelta = Number.isFinite(s.pulse) && Number.isFinite(baselinePulse) ? s.pulse - baselinePulse : null;
+    const pulseDelta = Number.isFinite(pulse) && Number.isFinite(baselinePulse) ? pulse - baselinePulse : null;
 
     for (const e of stepGame(game, { calm: calmS, happy: happyS > 0.5 ? happyS : 0, pulseDelta }, dt)) {
       if (e.type === 'camp' && e.name !== 'Summit') { toast(`⛺ ${e.name} reached · ${e.alt.toLocaleString()} m`); chime(); }
@@ -201,7 +227,7 @@ function startClimb() {
 
     if (Math.floor(t) !== lastHist) {
       lastHist = Math.floor(t);
-      history.push({ t: lastHist, alt: game.altitude, calm: calmS == null ? null : calmS, pulse: s.pulse, breath, rmssd: s.rmssd });
+      history.push({ t: lastHist, alt: game.altitude, calm: calmS == null ? null : calmS, pulse, breath, rmssd: s.rmssd });
     }
 
     const w = sceneWidth(), h = innerHeight;
@@ -211,13 +237,13 @@ function startClimb() {
     drawPacer(pctx, 300, 262, { pace: pacer(t), trace: s.trace, now: t, breathNow: breath, simulated: s.simulated });
     if (audio.wind) audio.wind.gain.value = 0.015 + 0.09 * game.wind;
 
-    if (ts - lastHud > 100) { lastHud = ts; hud(s, breath, calmS, pulseDelta); }
+    if (ts - lastHud > 100) { lastHud = ts; hud(s, breath, calmS, pulseDelta, pulseFresh, baseSamples.length); }
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
 }
 
-function hud(s, breath, calm, pulseDelta) {
+function hud(s, breath, calm, pulseDelta, pulseFresh, baseN) {
   $('alt-num').textContent = Math.round(game.altitude).toLocaleString();
   $('alt-fill').style.width = `${(100 * game.altitude) / SUMMIT_M}%`;
   $('cam-hint').textContent = signalProblem(s) || '';
@@ -229,7 +255,11 @@ function hud(s, breath, calm, pulseDelta) {
       : game.fog > 0.5 ? 'Thick fog — a smile will clear it'
         : `Climbing ${fmt(game.climbRate, 0)} m/s`;
   $('v-pulse').textContent = fmt(s.pulse);
-  $('s-pulse').textContent = Number.isFinite(baselinePulse) ? `bpm · baseline ${Math.round(baselinePulse)}` : 'bpm · 12 s avg';
+  $('v-pulse').style.opacity = pulseFresh ? 1 : 0.45;
+  $('s-pulse').textContent = !Number.isFinite(s.pulse) ? 'reading… (~20–60 s)'
+    : !pulseFresh ? 'waiting for a fresh reading'
+      : Number.isFinite(baselinePulse) ? `bpm · baseline ${Math.round(baselinePulse)}`
+        : `measuring resting pulse ${baseN}/${BASELINE_SAMPLES}`;
   $('v-breath').textContent = fmt(breath, 1);
   $('v-hrv').textContent = fmt(s.rmssd);
   $('s-hrv').textContent = Number.isFinite(s.rmssd) ? 'RMSSD ms · 60 s' : 'needs ~60 s of data';
@@ -264,7 +294,7 @@ function renderSummary(s) {
     stat('Pulse', arrow(s.pulse.start, s.pulse.end), 'bpm · first vs last 30 s'),
     stat('Breathing', arrow(s.breath.start, s.breath.end, 1), '/min · first vs last 30 s'),
     stat('HRV (RMSSD)', arrow(s.rmssd.start, s.rmssd.end), 'ms · first vs last 30 s'),
-    stat('Baseline', Number.isFinite(baselinePulse) ? `${Math.round(baselinePulse)} bpm` : '–', 'resting pulse at base camp'),
+    stat('Baseline', Number.isFinite(baselinePulse) ? `${Math.round(baselinePulse)} bpm` : '–', 'resting pulse, first 15 s of readings'),
   ].join('');
   const cv = $('sparks'), c = cv.getContext('2d');
   drawSparks(c, cv.width, cv.height, history);
