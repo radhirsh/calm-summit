@@ -1,5 +1,7 @@
 # ⛰️ Calm Summit
 
+![Calm Summit](docs/images/cover.png)
+
 **Climb a mountain with nothing but your breath.**
 Calm Summit is a desktop breathing game that reacts to live signals from your webcam, using the
 [Presage SmartSpectra SDK](https://smartspectra.presagetech.com/docs).
@@ -9,6 +11,22 @@ Calm Summit is a desktop breathing game that reacts to live signals from your we
 - 😊 **Smile**: the fog lifts.
 - 📈 At the end you get an expedition report comparing your pulse, breathing rate and HRV at the start and end of the climb.
 
+## 🎬 Demo
+
+**▶️ Watch a real 2-minute run on YouTube: https://youtu.be/PC0PPH3aUaE** (laptop webcam, no editing)
+
+![Calm Summit, a real run sped up 6×](docs/demo/calm-summit-demo.gif)
+
+*Real run, sped up 6×. Full-length file: [docs/demo/calm-summit-demo.mp4](docs/demo/calm-summit-demo.mp4).*
+
+| Consent first | Framing guide | Climbing |
+|---|---|---|
+| ![Consent screen](docs/images/consent.png) | ![Calibration with head-and-shoulders outline](docs/images/calibrate.png) | ![Climbing with live breathing waveform](docs/images/climb.png) |
+
+| Pulse spike → snowstorm | Expedition report |
+|---|---|
+| ![Wind when pulse rises above baseline](docs/images/storm.png) | ![Session summary with calm, pulse and altitude chart](docs/images/summary.png) |
+
 > A relaxation game, not a medical device. All readings are wellness estimates and must not be used for diagnosis or treatment.
 
 ## How it uses the SDK
@@ -17,7 +35,7 @@ Calm Summit is a desktop breathing game that reacts to live signals from your we
 |---|---|
 | Chest-breathing waveform (`breathing.upperTrace`) | Live breathing rate, counted from the waveform so the climber reacts within a breath or two |
 | Breathing rate (`breathing.rate`, 30 s average) | Fallback before the waveform has enough data |
-| Pulse rate (`cardio.pulseRate`) | Resting baseline from the first 15 s of readings; wind strength when it rises above that baseline. Stale readings (no update for 8 s) are ignored |
+| Pulse rate (`cardio.pulseRate`) | Resting baseline from the first 15 s of readings; wind strength when it rises above that baseline. Uses the median of recent readings (camera pulse in dim light jumps around); stale readings (no update for 8 s) are ignored |
 | HRV (`cardio.hrv` → RMSSD) | Bonus to the calm score when it rises above its first value |
 | Expressions (`face.expression`, HAPPY) | Clears the fog |
 | Readiness (`validationStatus`) | On-screen hints ("move closer", "too dark"); the climber waits while it can't see you |

@@ -1,7 +1,7 @@
 // Calm Summit — game controller: consent → calibration → climb → summary.
 import { SmartSpectraErrorCode } from '@smartspectra/node-sdk/renderer';
 import {
-  CAMPS, SUMMIT_M, pacer, breathRateFromTrace, calmScore, newGame, stepGame, summarize, clamp,
+  CAMPS, SUMMIT_M, pacer, breathRateFromTrace, medianPulse, calmScore, newGame, stepGame, summarize, clamp,
 } from '../game/logic.js';
 import { LiveSignals, SimSignals } from './signals.js';
 import { drawScene, drawPacer, drawSparks } from './scene.js';
@@ -186,6 +186,7 @@ function startClimb() {
   setPhase('play');
   toast('Breathe with the circle');
   const baseSamples = [];   // resting pulse, measured in the first part of the climb
+  const pulseReadings = []; // fresh readings, 1 per second, for the median
   const s = signals.state;
   let prev = performance.now(), t = 0, lastHist = -1, lastHud = 0, lastBreath = 0;
   let breathNow = null, calmS = null, happyS = 0, summitAt = null, lastBase = 0;
@@ -203,9 +204,13 @@ function startClimb() {
     if (baselineRmssd == null && Number.isFinite(s.rmssd)) baselineRmssd = s.rmssd;
     // a pulse reading counts only while it keeps updating
     const pulseFresh = Number.isFinite(s.pulse) && performance.now() - s.pulseAt < 8000;
-    const pulse = pulseFresh ? s.pulse : null;
+    if (pulseFresh && (!pulseReadings.length || t - pulseReadings[pulseReadings.length - 1].t >= 1)) {
+      pulseReadings.push({ t, v: s.pulse });
+      while (pulseReadings.length > 30) pulseReadings.shift();
+    }
+    const pulse = pulseFresh ? medianPulse(pulseReadings, t) : null;
     if (baselinePulse == null && pulseFresh && s.ready && t - lastBase >= 1) {
-      lastBase = t; baseSamples.push(s.pulse);
+      lastBase = t; baseSamples.push(pulse);
       if (baseSamples.length >= BASELINE_SAMPLES) {
         baselinePulse = baseSamples.reduce((a, b) => a + b) / baseSamples.length;
         toast(`❤️ Resting pulse set: ${Math.round(baselinePulse)} bpm`);
@@ -237,13 +242,13 @@ function startClimb() {
     drawPacer(pctx, 300, 262, { pace: pacer(t), trace: s.trace, now: t, breathNow: breath, simulated: s.simulated });
     if (audio.wind) audio.wind.gain.value = 0.015 + 0.09 * game.wind;
 
-    if (ts - lastHud > 100) { lastHud = ts; hud(s, breath, calmS, pulseDelta, pulseFresh, baseSamples.length); }
+    if (ts - lastHud > 100) { lastHud = ts; hud(s, breath, calmS, pulseDelta, pulseFresh, baseSamples.length, pulse); }
     raf = requestAnimationFrame(frame);
   };
   raf = requestAnimationFrame(frame);
 }
 
-function hud(s, breath, calm, pulseDelta, pulseFresh, baseN) {
+function hud(s, breath, calm, pulseDelta, pulseFresh, baseN, pulse) {
   $('alt-num').textContent = Math.round(game.altitude).toLocaleString();
   $('alt-fill').style.width = `${(100 * game.altitude) / SUMMIT_M}%`;
   $('cam-hint').textContent = signalProblem(s) || '';
@@ -254,7 +259,7 @@ function hud(s, breath, calm, pulseDelta, pulseFresh, baseN) {
     : game.wind > 0.4 ? `Gusty — pulse ${fmt(pulseDelta)} above baseline. Slow your breath.`
       : game.fog > 0.5 ? 'Thick fog — a smile will clear it'
         : `Climbing ${fmt(game.climbRate, 0)} m/s`;
-  $('v-pulse').textContent = fmt(s.pulse);
+  $('v-pulse').textContent = fmt(pulse ?? s.pulse);
   $('v-pulse').style.opacity = pulseFresh ? 1 : 0.45;
   $('s-pulse').textContent = !Number.isFinite(s.pulse) ? 'reading… (~20–60 s)'
     : !pulseFresh ? 'waiting for a fresh reading'

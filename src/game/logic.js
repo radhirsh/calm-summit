@@ -19,6 +19,18 @@ export const smoothstep = (e0, e1, x) => {
 };
 const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
 
+/**
+ * Robust pulse: median of recent readings. Camera pulse in dim light can jump
+ * 60 → 110 → 75 bpm between readings; a median ignores single outliers.
+ * readings: [{ t: seconds, v: bpm }] — returns null when there are none in the window.
+ */
+export function medianPulse(readings, now, windowS = 10) {
+  const xs = readings.filter((r) => r.t >= now - windowS).map((r) => r.v).sort((a, b) => a - b);
+  if (!xs.length) return null;
+  const m = xs.length >> 1;
+  return xs.length % 2 ? xs[m] : (xs[m - 1] + xs[m]) / 2;
+}
+
 /** Pacer phase for time t (s): 0..1 inhale (rising), then exhale. */
 export function pacer(t, bpm = PACER_BPM) {
   const period = 60 / bpm;

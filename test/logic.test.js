@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  pacer, breathRateFromTrace, calmScore, newGame, stepGame, summarize, SUMMIT_M, PACER_BPM,
+  pacer, breathRateFromTrace, medianPulse, calmScore, newGame, stepGame, summarize, SUMMIT_M, PACER_BPM,
 } from '../src/game/logic.js';
 
 // synthetic chest trace: sine at `bpm` with slow drift and noise
@@ -15,6 +15,13 @@ function trace(bpm, seconds, { fps = 15, drift = 0.5, noise = 0.05, seed = 1 } =
   }
   return out;
 }
+
+test('medianPulse ignores single noisy readings', () => {
+  const r = [72, 61, 107, 74, 73, 113, 75].map((v, i) => ({ t: i, v }));
+  assert.equal(medianPulse(r, 6), 74);
+  assert.equal(medianPulse(r, 100), null);
+  assert.equal(medianPulse([{ t: 5, v: 70 }, { t: 6, v: 80 }], 6), 75);
+});
 
 test('pacer: 6 bpm = 5 s inhale then 5 s exhale', () => {
   assert.equal(pacer(1).inhale, true);
